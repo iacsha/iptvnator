@@ -14,9 +14,16 @@ import {
 } from '@iptvnator/portal/xtream/data-access';
 import { activePersonalScope } from '@iptvnator/services/profiles/active-scope';
 import { DEFAULT_PERSONAL_SCOPE } from '@iptvnator/shared/interfaces/profiles';
-import { activityEnabled } from './activity-consent';
 import { personalPositionsUnavailable } from './activity-personal-positions';
+import { activityEnabled } from './activity-consent';
+import {
+    profileHistoryFallback,
+    profileRawFallback,
+} from './favorites-profile-fallback';
 import type { ActivitySyncRuntime } from './activity-sync-runtime';
+
+/** Only the Default profile may touch the household's raw stores. */
+const isHouseholdScope = () => activePersonalScope() === DEFAULT_PERSONAL_SCOPE;
 
 const runtimes = new WeakMap<EnvironmentInjector, ActivitySyncRuntime>();
 
@@ -59,7 +66,9 @@ export function activityDataSourceFactory(): IXtreamDataSource {
                 return (...args: unknown[]) =>
                     favoritesProfileUsed()
                         ? invokeFavorites(injector, target, method, args)
-                        : local(...args);
+                        : isHouseholdScope()
+                          ? local(...args)
+                          : profileRawFallback(method);
             if (
                 [
                     'getRecentItems',
@@ -71,14 +80,16 @@ export function activityDataSourceFactory(): IXtreamDataSource {
                 return (...args: unknown[]) =>
                     historyProfileUsed()
                         ? invokeHistory(injector, target, method, args)
-                        : local(...args);
+                        : isHouseholdScope()
+                          ? local(...args)
+                          : profileHistoryFallback(method);
             if (!method.includes('PlaybackPosition')) return local;
             return async (...args: unknown[]) => {
                 const existing = runtimes.get(injector);
                 if (!existing && !activityEnabled())
                     // The raw store is the household's: another profile has no
                     // progress of its own without its activity sync.
-                    return activePersonalScope() === DEFAULT_PERSONAL_SCOPE
+                    return isHouseholdScope()
                         ? local(...args)
                         : personalPositionsUnavailable(method);
                 const service =
