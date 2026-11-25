@@ -32,7 +32,6 @@ import {
 } from './profiles-preferences';
 import { PROFILES_REQUEST } from './profiles-request.token';
 import { resolveActiveProfileId } from './profiles-start';
-import { PROFILES_UI_ENABLED_TOKEN } from './profiles-ui-enabled';
 
 /** Moves the personal state to a scope; `moved` runs once the scope has changed. */
 type Mover = (scope: PersonalScope, moved: () => void) => Promise<void>;
@@ -76,7 +75,6 @@ export class ProfilesRuntime {
     /** A restored profile gained a PIN: this profile is shown once the device is on its scope. */
     private leavingTo?: string;
 
-    readonly uiEnabled = inject(PROFILES_UI_ENABLED_TOKEN);
     readonly capable: Signal<boolean> = this.capableState.asReadonly();
     /** Start-up gave up waiting and stays on Default for this session. */
     readonly held: Signal<boolean> = this.heldState.asReadonly();
@@ -94,11 +92,9 @@ export class ProfilesRuntime {
             null
         );
     });
-    /** Whose personal state this device uses; the Default's `'shared'` while the UI is off. */
-    readonly scope: Signal<PersonalScope> = computed(() =>
-        this.uiEnabled
-            ? (this.active()?.scope ?? DEFAULT_PERSONAL_SCOPE)
-            : DEFAULT_PERSONAL_SCOPE
+    /** Whose personal state this device uses; the Default's `'shared'` until a profile is chosen. */
+    readonly scope: Signal<PersonalScope> = computed(
+        () => this.active()?.scope ?? DEFAULT_PERSONAL_SCOPE
     );
     readonly enabled: Signal<boolean> = computed(
         () => this.listState()?.enabled ?? false
@@ -224,10 +220,9 @@ export class ProfilesRuntime {
         if (this.leavingTo !== undefined) return;
         this.leavingTo = id;
         const epoch = this.activeEpoch;
-        const target = this.listState()?.profiles.find((p) => p.id === id);
-        const scope = this.uiEnabled
-            ? (target?.scope ?? DEFAULT_PERSONAL_SCOPE)
-            : DEFAULT_PERSONAL_SCOPE;
+        const scope =
+            this.listState()?.profiles.find((p) => p.id === id)?.scope ??
+            DEFAULT_PERSONAL_SCOPE;
         const publish = () => {
             if (this.activeEpoch === epoch && !this.sessionChoice)
                 this.setActive(id);
