@@ -16,14 +16,14 @@ import { activePersonalScope } from '@iptvnator/services/profiles/active-scope';
 import { DEFAULT_PERSONAL_SCOPE } from '@iptvnator/shared/interfaces/profiles';
 import { personalPositionsUnavailable } from './activity-personal-positions';
 import { activityEnabled } from './activity-consent';
-import {
-    profileHistoryFallback,
-    profileRawFallback,
-} from './favorites-profile-fallback';
+import { profileRawFallback } from './favorites-profile-fallback';
 import type { ActivitySyncRuntime } from './activity-sync-runtime';
 
 /** Only the Default profile may touch the household's raw stores. */
 const isHouseholdScope = () => activePersonalScope() === DEFAULT_PERSONAL_SCOPE;
+/** A promise, as the raw store would give: readers expect one value or a refusal. */
+const refusedRaw = (method: string) =>
+    Promise.resolve().then(() => profileRawFallback(method));
 
 const runtimes = new WeakMap<EnvironmentInjector, ActivitySyncRuntime>();
 
@@ -68,10 +68,7 @@ export function activityDataSourceFactory(): IXtreamDataSource {
                         ? invokeFavorites(injector, target, method, args)
                         : isHouseholdScope()
                           ? local(...args)
-                          : // A promise, as the raw store would give: readers expect one value or a refusal.
-                            Promise.resolve().then(() =>
-                                profileRawFallback(method)
-                            );
+                          : refusedRaw(method);
             if (
                 [
                     'getRecentItems',
@@ -85,9 +82,7 @@ export function activityDataSourceFactory(): IXtreamDataSource {
                         ? invokeHistory(injector, target, method, args)
                         : isHouseholdScope()
                           ? local(...args)
-                          : Promise.resolve().then(() =>
-                                profileHistoryFallback(method)
-                            );
+                          : refusedRaw(method);
             if (!method.includes('PlaybackPosition')) return local;
             return async (...args: unknown[]) => {
                 const existing = runtimes.get(injector);
