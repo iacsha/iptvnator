@@ -63,6 +63,7 @@ import java.util.List;
 public class MainActivity extends ComponentActivity {
 
     private static final int NATIVE_PLAYBACK_REQUEST = 7103;
+    private static final int EXTERNAL_PLAYBACK_REQUEST = 7104;
     private static final long LONG_PRESS_MS = 650;
     /**
      * How long the web app may take to report readiness before the error panel explains the
@@ -110,6 +111,9 @@ public class MainActivity extends ComponentActivity {
     private NativePlaybackCheckpoints nativePlaybackCheckpoints;
     private boolean nativePlaybackDocumentCurrent;
     private Runnable pendingNativePlaybackResult;
+    private String externalPlaybackId;
+    private Bundle externalPlaybackContent;
+    private String externalPlaybackPackage;
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private HostedPairingFlow pairing;
     private LibraryQrScanner libraryQrScanner;
@@ -1054,11 +1058,36 @@ public class MainActivity extends ComponentActivity {
     }
 
     void openExternal(String url, String title) {
+        openExternal(url, title, null, null, 0);
+    }
+
+    /**
+     * A VLC / MX Player / Just Player launch for a result resumes from {@code resumeMs} and feeds the
+     * returned position back into the same checkpoint store the native player uses, so the web app
+     * resumes and marks the item watched. Any other player keeps the plain fire-and-forget launch.
+     */
+    void openExternal(String url, String title, String id, Object payload, long resumeMs) {
         if (url == null || !canShareStream(url.trim())) {
             toast(getString(R.string.no_stream_to_open));
             return;
         }
-        ExternalPlayer.open(this, url.trim(), title, prefs.externalPlayerPackage());
+        String trimmed = url.trim();
+        String pkg = prefs.externalPlayerPackage();
+        if (id != null && id.matches("[a-f0-9-]{36}") && externalPlaybackId == null
+            && ExternalPlayer.tracksResult(pkg)) {
+            Bundle content = NativePlaybackRequest.checkpointContent(payload, bridgeOrigin);
+            if (content != null) {
+                externalPlaybackId = id;
+                externalPlaybackContent = content;
+                externalPlaybackPackage = pkg;
+                if (ExternalPlayer.openForResult(this, trimmed, title, pkg, resumeMs, EXTERNAL_PLAYBACK_REQUEST)) return;
+                // The for-result launch did not start: fall back to the plain launch below.
+                externalPlaybackId = null;
+                externalPlaybackContent = null;
+                externalPlaybackPackage = null;
+            }
+        }
+        ExternalPlayer.open(this, trimmed, title, pkg);
     }
 
     private boolean canShareStream(String candidate) {
@@ -1449,6 +1478,19 @@ public class MainActivity extends ComponentActivity {
                 deliverNativePlaybackResult();
                 deliverNativePlaybackCheckpoint();
             }
+            return;
+        }
+        if (requestCode == EXTERNAL_PLAYBACK_REQUEST) {
+            String id = externalPlaybackId;
+            Bundle content = externalPlaybackContent;
+            String pkg = externalPlaybackPackage;
+            externalPlaybackId = null;
+            externalPlaybackContent = null;
+            externalPlaybackPackage = null;
+            if (resultCode == RESULT_OK && data != null && id != null && content != null) {
+                nativePlaybackCheckpoints.saveResult(content, id, ExternalPlayer.normalizeResult(pkg, data));
+            }
+            if (resumed) deliverNativePlaybackCheckpoint();
             return;
         }
         if (!fileChooser.onActivityResult(requestCode, resultCode, data)
