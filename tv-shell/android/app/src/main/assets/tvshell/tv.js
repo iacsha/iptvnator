@@ -1135,6 +1135,21 @@
         return best || currentVideo;
     }
 
+    // A dedicated remote Search key, or the Yellow colour button, jumps straight
+    // to the workspace header's search field so the full search is reachable
+    // without walking the D-pad up through the rail and header. The Angular
+    // Ctrl/Cmd+F shortcut only runs under Electron, so focus the input directly.
+    function focusGlobalSearch() {
+        var input = document.getElementById('workspace-shell-search-input');
+        if (!input || !isVisible(input)) return false;
+        setFocus(input);
+        if (typeof input.select === 'function') {
+            try { input.select(); } catch (e) { /* ignore */ }
+        }
+        openKeyboard(input);
+        return true;
+    }
+
     // ------------------------------------------------------------ key input
     var keyPresses = 0;
     function onKeyDown(event) {
@@ -1145,6 +1160,12 @@
         // Release before the browser performs the hardware keyboard's default editing action.
         if (active && active.hasAttribute(KEYBOARD_HELD) && isHardwareEdit(event)) {
             releaseKeyboard(active);
+        }
+        if (event.key === 'BrowserSearch' || event.key === 'ColorF2Yellow') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            focusGlobalSearch();
+            return;
         }
         if (dir) {
             if (event.ctrlKey || event.altKey || event.metaKey) return;
