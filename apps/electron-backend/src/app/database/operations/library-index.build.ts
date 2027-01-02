@@ -42,6 +42,24 @@ const SOURCES = `(p.type = 'xtream' OR EXISTS (
     SELECT 1 FROM stalker_catalog_state s
     WHERE s.playlist_id = p.id AND s.completed_at IS NOT NULL))`;
 
+/**
+ * The genre bitmask a catalog row carries for the genre bar. Providers return a
+ * genre on the series list but not on the movie list (there it is only on the
+ * detail call), so when a row names no genre, fall back to the category name,
+ * but only when that name maps to a known genre ("VOD | Action" does, "Movies
+ * 2024" does not). This derives the facet bits only: the stored content.genre
+ * and the detail page (which reads get_vod_info) are left untouched.
+ */
+export function catalogRowGenreMask(
+    genre: string | null,
+    type: string,
+    categoryName: string | undefined
+): number {
+    if (genre) return catalogGenreMask(genre);
+    if (type === 'live' || !categoryName) return 0;
+    return catalogGenreMask(categoryName);
+}
+
 export interface LibrarySourceRow {
     readonly id: number;
     readonly title: string;
@@ -66,6 +84,7 @@ interface CurrentBuild {
     readonly stamp: string;
     readonly rows: readonly LibrarySourceRow[];
     readonly reader: CatalogLabelReader;
+    readonly categoryNames: ReadonlyMap<number, string>;
     offset: number;
 }
 
@@ -266,6 +285,7 @@ export class LibraryIndexBuilder {
             stamp,
             rows,
             reader: createCatalogLabelReader(categories, rows),
+            categoryNames: categories,
             offset: 0,
         };
         return true;
@@ -312,7 +332,11 @@ export class LibraryIndexBuilder {
                         null,
                     labels.subtitles,
                     labels.quality ? QUALITY_RANK[labels.quality] : 0,
-                    row.genre ? catalogGenreMask(row.genre) : 0,
+                    catalogRowGenreMask(
+                        row.genre,
+                        row.type,
+                        build.categoryNames.get(row.categoryId)
+                    ),
                     Number(row.added) || 0,
                     Number.parseFloat(row.rating ?? '') || 0,
                     row.providerId ?? null,
